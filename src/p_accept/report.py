@@ -14,6 +14,7 @@ from p_accept.oral import ordinal
 from p_accept.protocol import PEER_SOURCE_LABELS, format_peer_provenance
 from p_accept.ranking import DIMENSIONS, DIMENSIONS_V2, DirectPairwiseResult
 from p_accept.rubric import V41_PROMPT_VERSION
+from p_accept.venue_fit import format_fit_markdown
 
 
 def _unicode_bar(frac: float, width: int = 12) -> str:
@@ -148,6 +149,7 @@ def format_report_markdown(
     venue_noise_info: tuple[float | None, float | None] = (None, None),
     protocol_audit: dict[str, Any] | None = None,
     oral_comparison: dict[str, Any] | None = None,
+    venue_fit: dict[str, Any] | None = None,
 ) -> str:
     """Render an easy-to-scan Markdown report with positioning badge, gauge, and actionable feedback."""
     pi_v = float(cal_pred["venue_accept_rate"])
@@ -314,6 +316,13 @@ def format_report_markdown(
             f"| **Offline Evaluator** | {model_label} | {iso_note} |",
         ]
     )
+    if venue_fit:
+        merit_p = (cal_pred.get("merit") or {}).get("p_accept")
+        merit_note = (f"$P(\\text{{Accept}} \\mid \\text{{in scope}})$ = {float(merit_p)*100:.1f}%; " if merit_p is not None else "")
+        lines.append(
+            f"| **Venue Fit (Scope)** | **{venue_fit['fit_level_label']}** (factor `{venue_fit['fit_factor']:.2f}`) | "
+            f"{merit_note}probabilities above are scope-adjusted (see Venue Fit section) |"
+        )
 
     if "p_listwise" in cal_pred and "p_pairwise" in cal_pred:
         lines.append(
@@ -390,6 +399,7 @@ def format_report_markdown(
             "",
             "---",
             "",
+            *([format_fit_markdown(venue_fit, cal_pred.get("merit")), "---", ""] if venue_fit else []),
             f"## Dimension Standing vs. {rank_res.k_refs} Accepted {venue} Peers",
             "",
             "| Dimension | Peer Percentile | Visual Standing | Mean Rank (of " + str(rank_res.k_refs + 1) + ") | Assessment |",

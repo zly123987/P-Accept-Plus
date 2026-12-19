@@ -1028,6 +1028,23 @@ def _render_mini_margin_svg(margin: float, outcome: str, *, scale: float = 3.0) 
     )
 
 
+def venue_fit_note(payload: dict[str, Any], *, lang: str = "en") -> str:
+    """One sentence on the scope adjustment, or "" when the venue-fit stage did not run."""
+    fit = payload.get("venue_fit")
+    cal = payload.get("calibration") or {}
+    merit = cal.get("merit") or {}
+    if not isinstance(fit, dict) or fit.get("fit_factor") is None or not isinstance(merit.get("p_accept"), (int, float)):
+        return ""
+    p_in = 100 * float(merit["p_accept"])
+    p_adj = 100 * float(cal.get("p_accept", merit["p_accept"]))
+    label = str(fit.get("fit_level_label") or fit.get("fit_level") or "")
+    if lang == "zh":
+        return (f"会议契合度：{label}（系数 {float(fit['fit_factor']):.2f}）；"
+                f"在范围内的录用概率 {p_in:.1f}%，按范围调整后为 {p_adj:.1f}%。")
+    return (f"Venue fit: {label} (factor {float(fit['fit_factor']):.2f}); "
+            f"P(Accept | in scope) {p_in:.1f}% becomes {p_adj:.1f}% after the scope adjustment.")
+
+
 def build_report_html(payload: dict[str, Any], *, lang: str = "en") -> str:
     """Build print-ready 2-part editorial HTML/CSS/SVG (Part I: Review Card, Part II: Review Feedback)."""
     is_zh = str(lang or "en").lower().startswith("zh")
@@ -1103,6 +1120,13 @@ def build_report_html(payload: dict[str, Any], *, lang: str = "en") -> str:
         override_note += (
             f'<div class="override-note" style="border-color:{INK["ochre"]};color:{INK["ochre"]};">'
             f"<strong>{sw_lbl}</strong> {sw_msg}</div>"
+        )
+
+    fit_note = venue_fit_note(payload, lang="zh" if is_zh else "en")
+    if fit_note:
+        override_note += (
+            f'<div class="override-note" style="border-color:{INK["ochre"]};color:{INK["ochre"]};">'
+            f"{html.escape(fit_note)}</div>"
         )
 
     # Brief, human-readable 2-sentence Review Card summary
@@ -2198,6 +2222,9 @@ def _render_via_matplotlib(payload: dict[str, Any], out_pdf: Path, *, lang: str 
             if s2_status:
                 s2_status = f" Stage 2 {s2_status}." if vm["oral"].get("status") == "scored" else f" {s2_status}"
             summary_txt = f"{pos['summary']} Ranked #{vm['overall_rank']:.1f} of {vm['k_refs']+1} against accepted {vm['venue']} papers ({pos['lift_vs_prior']:.2f}x the {vm['pi_v']*100:.1f}% venue rate).{s2_gate}{veto_note}{s2_status}"
+            fit_note = venue_fit_note(payload)
+            if fit_note:
+                summary_txt += f" {fit_note}"
         summary = textwrap.fill(summary_txt, width=84)
         summary_fs, summary_ls = 10, 1.45
         if summary.count("\n") > 4:  # cap and Stage 2 notes: smaller type keeps the summary inside the card frame

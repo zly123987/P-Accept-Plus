@@ -77,6 +77,15 @@ from p_accept.oral import (
     recency_adjusted_score,
     search_oral_peers,
 )
+from p_accept.venue_fit import (
+    apply_fit_to_calibration,
+    candidate_view,
+    format_fit_markdown,
+    load_venue_catalog,
+    parse_factors,
+    run_venue_fit,
+    venue_scope_statement,
+)
 from p_accept.presets import (
     download_preset_peers,
     list_presets,
@@ -1277,6 +1286,13 @@ def _score_stage_d(
     )
     cal_pred.setdefault("borda_mean", round(borda_mean, 6))
     cal_pred.setdefault("bayes_decision", bayes_optimal_decision(float(cal_pred["p_accept"])))
+    cal_pred["positioning_inputs"] = {
+        "fatal_flaw_severity": agg_flaw,
+        "champion_strength": agg_champ,
+        "venue_noise_ratio": eff_v,
+        "venue_n_reviewers": eff_m,
+        "ai_noise_var": cal.ai_noise_var,
+    }
     return cal_pred, recency_offset
 
 
@@ -1622,6 +1638,17 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         ref_year=prior_yr,
     )
 
+    venue_fit: dict[str, Any] | None = None
+    if getattr(args, "venue_fit", "on") != "off":
+        if is_host_subagent_run:
+            print("[Venue Fit] skipped: host-subagent evaluators are not supported by the scope stage yet.", file=sys.stderr)
+        else:
+            venue_fit = _run_venue_fit_stage(
+                args, cand=cand, dossier=primary_dossier.dossier, model_spec=primary_spec, ckpt=ckpt, prior_yr=prior_yr
+            )
+            if venue_fit is not None:
+                cal_pred = _apply_venue_fit(cal_pred, venue_fit, pi_v)
+
     actual_vision_used = bool(
         use_vision
         and cand_path.suffix.lower() == ".pdf"
@@ -1727,6 +1754,7 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         venue_noise_info=(noise_v, n_rev),
         protocol_audit=protocol_receipt,
         oral_comparison=oral_comparison,
+        venue_fit=venue_fit,
     )
     payload: dict[str, Any] = {
         "candidate": str(cand_path),
@@ -1746,12 +1774,127 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         "ranking": primary_rank.to_dict(),
         "dossier": report_dossier,
         "oral_comparison": oral_comparison,
+        "venue_fit": venue_fit,
     }
     if pairwise_res is not None:
         payload["pairwise"] = pairwise_res.to_dict()
     if len(per_model_results) > 1:
         payload["ensemble_rankings"] = [r.to_dict() for _, _, r in per_model_results]
     return _write_evaluation_outputs(args=args, cand_path=cand_path, report_md=report_md, payload=payload)
+
+
+# ------------------------------------------------------------------ venue fit (scope)
+def _venue_fit_inputs(args: argparse.Namespace, cand: RawPaper, prior_yr: int | None) -> tuple[list[Any], str, str, int | None]:
+    """Catalog, scope statement, blinded excerpt and catalog cut-off year for the scope stage."""
+    max_year = getattr(args, "scope_max_year", None)
+    if max_year is None:
+        max_year = (int(args.year) - 1) if getattr(args, "year", None) else prior_yr
+    catalog = load_venue_catalog(
+        args.venue,
+        max_year=max_year,
+        extra_paths=getattr(args, "scope_catalog", None) or [],
+        exclude_title=cand.title or "",
+    )
+    statement = getattr(args, "scope_statement", None) or venue_scope_statement(args.venue)
+    try:
+        excerpt = blind_paper(cand, "CANDIDATE", max_body_chars=6000, include_title=True, strict=False).blind_text
+    except Exception:  # noqa: BLE001 - fall back to the raw head of the text
+        excerpt = (cand.abstract or "") + "\n" + (cand.raw_text or "")[:6000]
+    return catalog, statement, excerpt, max_year
+
+
+def _run_venue_fit_stage(
+    args: argparse.Namespace,
+    *,
+    cand: RawPaper,
+    dossier: dict[str, Any] | None,
+    model_spec: str,
+    ckpt: Any,
+    prior_yr: int | None,
+) -> dict[str, Any] | None:
+    catalog, statement, excerpt, max_year = _venue_fit_inputs(args, cand, prior_yr)
+    if not catalog:
+        print(
+            f"[Venue Fit] skipped: no accepted-paper catalog for {args.venue}"
+            f"{f' up to {max_year}' if max_year else ''}; pass --scope-catalog to supply one.",
+            file=sys.stderr,
+        )
+        return None
+    effort = getattr(args, "codex_reasoning_effort", None)
+    evaluator = (
+        create_evaluator(model_spec, reasoning_effort=effort)
+        if effort and model_spec.lower().startswith(("codex:", "codex-cli:"))
+        else create_evaluator(model_spec)
+    )
+    runs = int(getattr(args, "scope_runs", 2) or 2)
+    window = f"<= {max_year}" if max_year else "all years"
+    print(f"[Venue Fit] scope judge over {len(catalog):,} accepted {args.venue} papers ({window}), {runs} run(s)...")
+    try:
+        fit = run_venue_fit(
+            evaluator,
+            venue=args.venue,
+            candidate_view=candidate_view(cand.title or "", excerpt, dossier),
+            catalog=catalog,
+            scope_statement=statement,
+            ckpt=ckpt,
+            runs=runs,
+            seed=int(getattr(args, "seed", 42) or 42),
+            factors=parse_factors(getattr(args, "scope_factors", None)),
+        )
+    except SubagentTasksPending:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a scope failure must not discard the merit evaluation
+        print(f"[Venue Fit] skipped: scope judge failed ({exc}); P(Accept) is reported without scope adjustment.",
+              file=sys.stderr)
+        return None
+    if fit is None:
+        print("[Venue Fit] skipped: no judge run returned a valid fit level; P(Accept) is reported without scope "
+              "adjustment.", file=sys.stderr)
+        return None
+    print(f"[Venue Fit] {fit['fit_level_label']} (factor {fit['fit_factor']:.2f})")
+    return fit
+
+
+def _apply_venue_fit(cal_pred: dict[str, Any], fit: dict[str, Any], pi_v: float) -> dict[str, Any]:
+    """Mix the calibrated merit probabilities with the scope-reject floor and recompute the tier."""
+    adjusted = apply_fit_to_calibration(cal_pred, fit)
+    inputs = dict(cal_pred.get("positioning_inputs") or {})
+    adjusted["positioning"] = classify_positioning(
+        adjusted["p_accept"],
+        pi_v,
+        p_single_shot=adjusted.get("p_single_shot"),
+        **inputs,
+    )
+    adjusted["bayes_decision"] = bayes_optimal_decision(float(adjusted["p_accept"]))
+    return adjusted
+
+
+def cmd_venue_fit(args: argparse.Namespace) -> int:
+    """Scope stage only: judge venue fit from the nominal scope and the venue's accepted papers."""
+    cand_path = Path(args.candidate)
+    cand = _load_candidate(cand_path)
+    if getattr(args, "dossier_json", None):
+        report = json.loads(Path(args.dossier_json).read_text(encoding="utf-8"))
+        dossier = report.get("dossier") if isinstance(report, dict) and "dossier" in report else report
+    else:
+        dossier = None
+    spec, reason = resolve_evaluator_spec(getattr(args, "model", "auto"))
+    if _is_host_subagent_spec(spec):
+        print("venue-fit needs an offline CLI/API evaluator (host-subagent mode is not supported).", file=sys.stderr)
+        return 2
+    ckpt = None if getattr(args, "no_cache", False) else CheckpointStore(
+        getattr(args, "checkpoint", None) or (Path.home() / ".cache" / "p-accept" / "eval_cache.jsonl")
+    )
+    fit = _run_venue_fit_stage(args, cand=cand, dossier=dossier, model_spec=spec, ckpt=ckpt, prior_yr=None)
+    if fit is None:
+        return 1
+    out = Path(args.out) if getattr(args, "out", None) else cand_path.with_suffix(".venue_fit.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(fit, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    md = out.with_suffix(".md")
+    md.write_text(format_fit_markdown(fit) + "\n", encoding="utf-8")
+    print(f"Wrote {out} and {md}")
+    return 0
 
 
 def _write_evaluation_outputs(
@@ -2142,6 +2285,37 @@ def _accept_rate(value: str) -> float:
     return rate
 
 
+def _add_venue_fit_args(parser: argparse.ArgumentParser, *, with_switch: bool) -> None:
+    """Flags shared by `evaluate` and `venue-fit` for the scope stage."""
+    if with_switch:
+        parser.add_argument(
+            "--venue-fit",
+            choices=["on", "off"],
+            default="on",
+            help="Scope stage: judge venue fit from the call for papers and the venue's accepted papers, "
+            "and mix it into P(Accept) (default: on)",
+        )
+    parser.add_argument(
+        "--scope-catalog",
+        action="append",
+        default=None,
+        help="Extra catalog of the venue's accepted papers (.json/.json.gz/.jsonl/.csv with title[, abstract, year, tier]); repeatable",
+    )
+    parser.add_argument("--scope-statement", default=None, help="Override the venue's nominal scope text (configs/venues.yaml `scope`)")
+    parser.add_argument("--scope-runs", type=int, default=2, help="Independent scope-judge runs on shuffled precedent pools (default: 2)")
+    parser.add_argument(
+        "--scope-factors",
+        default=None,
+        help="Override fit factors, e.g. 'core=1,established=0.9,emerging=0.6,weak=0.25,out_of_scope=0.05'",
+    )
+    parser.add_argument(
+        "--scope-max-year",
+        type=int,
+        default=None,
+        help="Latest catalog year used as precedent (default: target year - 1, else the reference year)",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="p-accept", description="Blind peer-anchored calibrated paper acceptance estimator")
     sub = p.add_subparsers(dest="command", required=True)
@@ -2275,7 +2449,25 @@ def build_parser() -> argparse.ArgumentParser:
         help="Explicit user-approved reason required to use a lightweight/weak evaluator model or bypass a failed runtime peer-tier sanity check",
     )
     p_eval.add_argument("--out", default=None, help="Output report path (.md or .pdf; writes .md, .json, and dashboard .pdf)")
+    _add_venue_fit_args(p_eval, with_switch=True)
     p_eval.set_defaults(func=cmd_evaluate)
+
+    p_fit = sub.add_parser(
+        "venue-fit",
+        help="Scope stage only: judge whether the venue accepts this kind of paper (call for papers + accepted papers)",
+    )
+    p_fit.add_argument("--candidate", required=True, help="Candidate PDF or Markdown")
+    p_fit.add_argument("--venue", required=True, help="Target venue (preset catalog name, or any venue with --scope-catalog)")
+    p_fit.add_argument("--year", type=int, default=None, help="Target year (catalog years before it are used)")
+    p_fit.add_argument("--model", default="auto", help="Offline evaluator spec (e.g. claude:claude-opus-5-5, codex:gpt-6.2-sol)")
+    p_fit.add_argument("--dossier-json", default=None, help="Optional evaluate report.json whose Stage A dossier enriches the judge input")
+    p_fit.add_argument("--checkpoint", default=None, help="JSONL cache file (default: ~/.cache/p-accept/eval_cache.jsonl)")
+    p_fit.add_argument("--no-cache", action="store_true")
+    p_fit.add_argument("--seed", type=int, default=42)
+    p_fit.add_argument("--codex-reasoning-effort", choices=list(CODEX_REASONING_EFFORTS), default=None)
+    p_fit.add_argument("--out", default=None, help="Output JSON path (a .md summary is written beside it)")
+    _add_venue_fit_args(p_fit, with_switch=False)
+    p_fit.set_defaults(func=cmd_venue_fit)
 
     p_pdf = sub.add_parser("render-pdf", help="Render an existing P-Accept evaluation JSON into a dashboard PDF report")
     p_pdf.add_argument("input_json", help="Path to an evaluation .json report")

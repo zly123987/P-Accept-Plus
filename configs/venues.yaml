@@ -94,6 +94,18 @@ venues:
     open_review: false
     main_body_page_limit: 8
     default_accept_rate: 0.215
+    scope: >-
+      Computational linguistics and natural language processing (ACL 2026 call for papers). Submission
+      areas include: explainability of NLP models (special theme); AI/LLM agents; clinical and biomedical
+      applications; code models; computational social science and cultural analytics; dialogue and
+      interactive systems; discourse and pragmatics; ethics, bias and fairness; financial and time-series
+      applications; generalization; syntax and parsing; human-centered NLP; information retrieval and
+      extraction; interpretability and analysis of models; language modeling; psycholinguistics and
+      linguistic theory; efficient LLMs; low-resource NLP; machine learning for NLP; machine translation;
+      logical, mathematical and neurosymbolic reasoning; multilinguality; multimodality and grounding;
+      natural language generation; NLP applications; morphology and phonology; question answering;
+      resources and evaluation; retrieval-augmented language models; LLM alignment and safety; semantics;
+      sentiment, style and argument mining; speech; summarization.
   SIGMOD:
     full_name: "ACM SIGMOD International Conference on Management of Data"
     domain: "systems_databases"
@@ -204,3 +216,17 @@ venues:
     default_accept_rate: 0.240
     by_year:
       2025: {accept_rate: 0.240, note: "Official ICCV 2025 main program welcome message (2701/11239 valid submissions)"}
+  ISSTA:
+    full_name: "ACM SIGSOFT International Symposium on Software Testing and Analysis"
+    domain: "software_engineering"
+    open_review: false
+    main_body_page_limit: 18
+    default_accept_rate: 0.236
+    by_year:
+      2026: {accept_rate: 0.236, note: "ISSTA 2026: 210 accepted of 888 submissions (ISSTA announcement; csconfstats)"}
+    scope: >-
+      Software testing and analysis: research on how to test, analyze and debug software systems, including
+      program analysis, testing and fuzzing, verification, fault localization and repair, software security
+      analysis, analysis of ML/LLM-based software and of LLM agents for software engineering, and empirical
+      studies, benchmarks and replications in these areas (summary of the ISSTA research track and its
+      2026 session topics).

@@ -623,6 +623,8 @@ def test_pipeline_and_stage2_propagate_ensemble_and_vision(tmp_path: Path, monke
             "claude:model-b",
             "--codex-reasoning-effort",
             "high",
+            "--venue-fit",  # evaluator-creation log below covers Stages A-C only
+            "off",
             "--no-cache",
             "--no-pdf",
             "--workers",

@@ -26,7 +26,7 @@ _VENUES = {
     for name in (
         "NeurIPS", "ICLR", "ICML", "CVPR", "ICCV", "ECCV", "ACL", "EMNLP",
         "AAAI", "COLM", "KDD", "ISCA", "ASPLOS", "MICRO", "HPCA", "DAC",
-        "OSDI", "SOSP", "SIGMOD", "CHI", "CCS", "MICCAI",
+        "OSDI", "SOSP", "SIGMOD", "CHI", "CCS", "MICCAI", "ISSTA",
     )
 }
 _FULL_LENGTH_VENUES = set(_VENUES.values()) - {"DAC"}
@@ -57,6 +57,7 @@ _VENUE_NAMES = {
     "CHI": "human factors in computing systems",
     "CCS": "computer and communications security",
     "MICCAI": "medical image computing and computer assisted intervention",
+    "ISSTA": "symposium on software testing and analysis",
 }
 _STUB = re.compile(
     r"\b(?:workshops?|findings|extended abstract|short paper|demo paper|poster abstract|tiny paper|[234] pages?)\b"

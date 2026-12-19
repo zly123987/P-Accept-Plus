@@ -1442,6 +1442,7 @@ def test_v41_save_and_min_modes_e2e_and_cross_validation(tmp_path: Path, monkeyp
                     "evaluate", "--candidate", str(cand_pdf), "--refs-dir", str(refs_dir), "--no-oral",
                     "--venue", "ICML", "--year", "2026", "--ref-year", "2025", "--token-mode", mode,
                     "--model", "mock:gpt-6.2-sol", "--no-cache", "--no-pdf", "--out", str(out_p),
+                    "--venue-fit", "off",  # stage-call counts below cover Stages A-C only
                 ])
             )
             assert rc == 0
@@ -1508,6 +1509,7 @@ def test_v41_save_and_min_modes_e2e_and_cross_validation(tmp_path: Path, monkeyp
             "evaluate", "--candidate", str(cand_pdf), "--refs-dir", str(refs_dir), "--no-oral",
             "--venue", "ICML", "--year", "2026", "--ref-year", "2025",
             "--model", "mock:gpt-6.2-sol", "--no-cache", "--no-pdf", "--out", str(out_def),
+            "--venue-fit", "off",  # stage-call counts below cover Stages A-C only
         ])
     ) == 0
     def_payload = json.loads(out_def.with_suffix(".json").read_text(encoding="utf-8"))
@@ -1600,6 +1602,7 @@ def test_v41_save_and_min_modes_e2e_and_cross_validation(tmp_path: Path, monkeyp
             "--oral-refs-dir", str(oral_dir),
             "--venue", "ICML", "--year", "2026", "--ref-year", "2025", "--token-mode", "min",
             "--model", "mock:gpt-6.2-sol", "--no-cache", "--no-pdf", "--out", str(out_s2),
+            "--venue-fit", "off",  # stage-call counts below cover Stages A-C only
         ])
     ) == 0
     s2_payload = json.loads(out_s2.with_suffix(".json").read_text(encoding="utf-8"))

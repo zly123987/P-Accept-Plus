@@ -112,10 +112,11 @@ Ask your agent to use **Min** for a first look or add `--token-mode standard` fo
 
 [![Match ten papers, hide identities, compare value and evidence, and produce a review.](figures/v41_workflow.svg)](prompts/README.md)
 
-1. **Find comparable papers.** P-Accept searches 55,787 paper records across 22 conferences and retrieves available PDFs. Preview the matches with `p-accept search-peers --candidate ./draft.pdf --venue ICLR --year 2027`.
+1. **Find comparable papers.** P-Accept searches 56,105 paper records across 23 conferences and retrieves available PDFs. Preview the matches with `p-accept search-peers --candidate ./draft.pdf --venue ICLR --year 2027`.
 2. **Blind the review.** The program removes identifying cues, checks for remaining identifiers, and shuffles the papers. The evaluator reviews the supplied material without web search.
 3. **Rank and challenge.** Reviewers compare papers in different orders, check selected pairs in both directions, and look for evidence that supports or rules out serious objections.
 4. **Estimate acceptance.** P-Accept combines the comparisons with historical review data and the venue's acceptance rate. The report includes an uncertainty interval.
+5. **Check venue fit.** The comparison papers are in scope by construction, so the ranking alone cannot tell whether the venue takes your kind of paper. A separate judge reads the venue's call for papers and the papers it accepted in earlier years, and decides how well the submission fits. A poor fit lowers P(Accept); the report shows both values.
 
 ### Can I use this outside AI?
 
@@ -127,6 +128,29 @@ p-accept evaluate --candidate ./draft.pdf --refs-dir ./accepted_papers \
 ```
 
 The comparison papers change with the field. The novelty prompt is shared across disciplines, so check whether its reasoning fits your field.
+
+### Does the venue take this kind of paper?
+
+A software-engineering study can outrank off-topic NLP papers and still be rejected at ACL for scope. Venues also drift: ACL now accepts papers on code models, LLM agents, and LLM safety, which a narrow reading of its call would exclude. P-Accept judges fit from both sources:
+
+- the call for papers (`scope` in `configs/venues.yaml`, or `--scope-statement`);
+- the papers the venue accepted before the target year (the bundled presets plus any `--scope-catalog` file in JSON, JSONL, or CSV with at least a `title` column).
+
+The judge sorts the retrieved accepted papers into **direct** precedents (same object of study and the element that made them fit the venue), **partial** precedents (same domain or method without that element), and word-only matches, which do not count. It then assigns a fit level, which is capped by the precedents it cites:
+
+| Fit level | Meaning | Default factor |
+|---|---|---:|
+| Core | Within the call for papers | 1.00 |
+| Established | Outside the traditional core; two or more direct precedents | 0.90 |
+| Emerging | One direct precedent, or several partial ones plus a venue-relevant element | 0.60 |
+| Weak | Only partial precedents | 0.25 |
+| Out of scope | No precedent, outside the call | 0.05 |
+
+The factor is the probability that the committee reviews the paper on merit rather than rejecting it for scope: P(Accept) = factor × P(Accept | in scope) + (1 − factor) × 1%. The factors are priors set by hand, not fitted values. Change them with `--scope-factors core=1,weak=0.3`, or turn the stage off with `--venue-fit off`. To check fit alone, without a full evaluation, run:
+
+```bash
+p-accept venue-fit --candidate ./draft.pdf --venue ACL --year 2026 --model claude:claude-opus-5-5
+```
 
 ## How reliable is it?
 
