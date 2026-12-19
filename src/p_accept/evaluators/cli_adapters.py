@@ -29,7 +29,7 @@ class CodexCLIOfflineEvaluator(BaseOfflineEvaluator):
     def __init__(
         self,
         model: str = "gpt-6-luna",
-        timeout: float = 240.0,
+        timeout: float = 1800.0,  # local: was 240 s
         *,
         reasoning_effort: str | None = None,
     ) -> None:
@@ -133,7 +133,7 @@ class ClaudeCLIOfflineEvaluator(BaseOfflineEvaluator):
     provider = "claude-cli"
     supports_vision: bool = False
 
-    def __init__(self, model: str | None = None, timeout: float = 180.0) -> None:
+    def __init__(self, model: str | None = None, timeout: float = 1800.0) -> None:  # local: was 180 s
         self.model = model or "default"
         self.timeout = timeout
 
@@ -166,12 +166,13 @@ class ClaudeCLIOfflineEvaluator(BaseOfflineEvaluator):
                 ]
                 if self.model != "default":
                     cmd.extend(["--model", self.model])
-                cmd.append(user_prompt + "\n\nReturn ONLY a single valid JSON object.")
+                # local: prompt goes through stdin (argv is capped at 128 KiB per argument)
+                prompt_text = user_prompt + "\n\nReturn ONLY a single valid JSON object."
                 try:
                     proc = subprocess.run(
                         cmd,
                         cwd=tmpdir,
-                        stdin=subprocess.DEVNULL,
+                        input=prompt_text,
                         capture_output=True,
                         text=True,
                         timeout=self.timeout,

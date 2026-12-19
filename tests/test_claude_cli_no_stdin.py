@@ -1,4 +1,6 @@
-"""Claude CLI adapter does not hand p-accept's own stdin to `claude -p`."""
+"""Claude CLI adapter feeds `claude -p` the prompt on stdin, never p-accept's own stdin.
+
+The prompt travels on stdin because Linux caps a single argv entry at 128 KiB."""
 
 from __future__ import annotations
 
@@ -45,4 +47,6 @@ def test_claude_adapter_closes_stdin(monkeypatch, tmp_path, pipe_open):
             os.close(w)
 
     assert resp.parsed == {"ok": 1}
-    assert seen.read_text() == ""
+    sent = seen.read_text()
+    assert "PIPED TEXT FROM THE PARENT SHELL" not in sent
+    assert sent.startswith("u") and "Return ONLY a single valid JSON object." in sent
