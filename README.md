@@ -1,6 +1,19 @@
 <div align="center">
 
-# P-Accept v4.1
+# P-Accept-Plus
+
+### Enhanced Paper Evaluation & Acceptance Prediction
+
+An enhanced derivative of
+<a href="https://github.com/mikutyan4/P-Accept">P-Accept</a>,
+featuring improvements to paper evaluation, novelty assessment,
+and acceptance prediction.
+
+<sub>
+Built upon P-Accept v4.1 · Original project by
+<a href="https://github.com/mikutyan4">mikutyan4</a>
+</sub>
+
 
 ### Know where your paper stands — *before* you wait months for reviews.
 
